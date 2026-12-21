@@ -69,7 +69,6 @@ func _exit_tree() -> void:
 		if p != null and is_instance_valid(p):
 			p.stop()
 			p.stream = null
-			p.free()
 	_engine = null
 	_tire = null
 	_music = null
@@ -157,7 +156,10 @@ func _wav(samples: PackedFloat32Array, rate: int, loop: bool) -> AudioStreamWAV:
 	if loop:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_begin = 0
-		wav.loop_end = samples.size()
+		# The WAV mixer in Godot 4.7 reads one frame past loop_end
+		# (godotengine/godot#124849). Using the frame count crashes the audio
+		# thread as soon as the loop wraps; the last valid frame index is safe.
+		wav.loop_end = maxi(samples.size() - 1, 1)
 	return wav
 
 
