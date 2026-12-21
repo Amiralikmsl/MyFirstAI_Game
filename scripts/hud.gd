@@ -17,15 +17,17 @@ signal garage_changed(car_id: String, color: Color)
 signal garage_closed
 signal settings_changed
 signal settings_closed
+signal camera_pressed
+signal headlights_toggled(on: bool)
 signal ui_click
-
-const STEER_ICON_LEFT := preload("res://assets/icons/steer_left.svg")
-const STEER_ICON_RIGHT := preload("res://assets/icons/steer_right.svg")
 
 # Input state read by the game controller every frame.
 var steer_axis := 0.0
 var gas_held := false
 var brake_held := false
+var handbrake_held := false
+var horn_held := false
+var headlights_on := true
 var save: SaveData
 
 var _left_held := false
@@ -33,14 +35,12 @@ var _right_held := false
 
 var _root: Control
 var _score_label: Label
-var _distance_label: Label
-var _coins_label: Label
 var _best_label: Label
 var _bonus_label: Label
 var _speedometer: Speedometer
 var _speed_lines: SpeedLinesControl
 var _controls_root: Control
-var _pause_button: Button
+var _pause_button: ClassicButton
 var _menu_root: Control
 var _menu_best_label: Label
 var _menu_coins_label: Label
@@ -48,7 +48,6 @@ var _over_root: Control
 var _over_title: Label
 var _over_score: Label
 var _over_distance: Label
-var _over_coins: Label
 var _over_best: Label
 var _new_best_label: Label
 var _pause_root: Control
@@ -83,6 +82,54 @@ var _sens_slider: HSlider
 var _music_value: Label
 var _sfx_value: Label
 var _sens_value: Label
+
+
+class ScorePanel extends Control:
+	## Classic brushed-metal score / record plate with a small gold trophy.
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		draw_style_box(ClassicButton.make_box(Color(0, 0, 0, 0), 18, Color(0, 0, 0, 0), 0, true), Rect2(1.0, 1.0, w - 2.0, h - 2.0))
+		draw_style_box(ClassicButton.make_box(Color(0.10, 0.11, 0.12), 16, Color(0.03, 0.03, 0.04), 1), Rect2(0.0, 0.0, w, h))
+		draw_style_box(ClassicButton.make_box(Color(0.74, 0.77, 0.80), 14, Color(0.96, 0.97, 0.98), 1), Rect2(2.0, 2.0, w - 4.0, h - 4.0))
+		draw_style_box(ClassicButton.make_box(Color(0.02, 0.02, 0.03), 12, Color(0.30, 0.32, 0.34), 1), Rect2(5.0, 5.0, w - 10.0, h - 10.0))
+		draw_style_box(ClassicButton.make_box(Color(0.075, 0.08, 0.09), 10, Color(1, 1, 1, 0.07), 1), Rect2(8.0, 8.0, w - 16.0, h - 16.0))
+		draw_line(Vector2(14.0, 10.5), Vector2(w - 14.0, 10.5), Color(1, 1, 1, 0.12), 1.0, true)
+		draw_line(Vector2(16.0, h - 11.0), Vector2(w - 16.0, h - 11.0), Color(0.80, 0.13, 0.14, 0.75), 1.6, true)
+		_draw_trophy(Vector2(42.0, h * 0.5 - 1.0), 21.0)
+
+	func _draw_trophy(c: Vector2, s: float) -> void:
+		var gold := Color(0.96, 0.74, 0.24)
+		var hi := Color(1.0, 0.90, 0.55)
+		var dark := Color(0.50, 0.34, 0.08)
+		# Handles.
+		draw_arc(c + Vector2(-s * 0.60, -s * 0.42), s * 0.34, PI * 0.5, PI * 1.5, 10, gold, 2.8, true)
+		draw_arc(c + Vector2(s * 0.60, -s * 0.42), s * 0.34, -PI * 0.5, PI * 0.5, 10, gold, 2.8, true)
+		# Cup.
+		var pts := PackedVector2Array([
+			c + Vector2(-s * 0.62, -s * 0.92),
+			c + Vector2(s * 0.62, -s * 0.92),
+			c + Vector2(s * 0.48, -s * 0.34),
+			c + Vector2(s * 0.16, s * 0.10),
+			c + Vector2(-s * 0.16, s * 0.10),
+			c + Vector2(-s * 0.48, -s * 0.34),
+		])
+		draw_colored_polygon(pts, gold)
+		draw_colored_polygon(PackedVector2Array([
+			c + Vector2(-s * 0.48, -s * 0.84),
+			c + Vector2(-s * 0.18, -s * 0.84),
+			c + Vector2(-s * 0.22, -s * 0.02),
+			c + Vector2(-s * 0.40, -s * 0.32),
+		]), hi)
+		draw_line(c + Vector2(-s * 0.66, -s * 0.92), c + Vector2(s * 0.66, -s * 0.92), hi, 2.8, true)
+		# Stem and base.
+		draw_rect(Rect2(c.x - s * 0.13, c.y + s * 0.10, s * 0.26, s * 0.40), gold)
+		draw_style_box(ClassicButton.make_box(dark, 2, Color(0, 0, 0, 0), 0), Rect2(c.x - s * 0.40, c.y + s * 0.50, s * 0.80, s * 0.12))
+		draw_style_box(ClassicButton.make_box(gold, 2, Color(0, 0, 0, 0), 0), Rect2(c.x - s * 0.52, c.y + s * 0.62, s * 1.04, s * 0.24))
+		draw_line(c + Vector2(-s * 0.46, c.y * 0.0 + s * 0.67), c + Vector2(s * 0.46, s * 0.67), hi, 1.6, true)
 
 
 class SpeedLinesControl extends Control:
@@ -136,24 +183,18 @@ func bind_save(p_save: SaveData) -> void:
 	_garage_index = _index_of(save.selected)
 
 
-func set_runtime(score: float, distance: float, speed_mps: float, best: int, coins := -1, rpm_ratio := 0.0, gear := 1) -> void:
-	_score_label.text = "SCORE  %d" % int(score)
-	_distance_label.text = "%d m" % int(distance)
-	if coins >= 0:
-		_coins_label.text = "COINS  %d" % coins
+func set_runtime(score: float, _distance: float, speed_mps: float, best: int, _coins := -1, _rpm_ratio := 0.0, _gear := 1) -> void:
+	_score_label.text = "%d" % int(score)
 	best = maxi(best, 0)
-	_best_label.text = "BEST  %d" % best
+	_best_label.text = "RECORD  %d" % best
 	if _menu_best_label != null:
 		_menu_best_label.text = "BEST  %d" % best
-	if _menu_coins_label != null:
-		_menu_coins_label.text = "COINS  %d" % coins
-	_speedometer.set_values(speed_mps * 3.6, rpm_ratio, gear)
+	_speedometer.set_speed(speed_mps * 3.6)
 	_speed_lines.set_intensity(clampf((speed_mps - 38.0) / 32.0, 0.0, 1.0))
 
 
 func set_playing(playing: bool) -> void:
 	_controls_root.visible = playing
-	_pause_button.visible = playing
 	if not playing:
 		_release_all()
 
@@ -196,14 +237,13 @@ func game_over_visible() -> bool:
 	return _over_root.visible
 
 
-func show_game_over(show: bool, score := 0.0, distance := 0.0, best := 0, new_best := false, coins_earned := 0) -> void:
+func show_game_over(show: bool, score := 0.0, distance := 0.0, best := 0, new_best := false, _coins_earned := 0) -> void:
 	_over_root.visible = show
 	if not show:
 		return
 	_over_score.text = "%d" % int(score)
 	_over_distance.text = "DISTANCE   %d m" % int(distance)
-	_over_coins.text = "COINS EARNED   +%d" % coins_earned
-	_over_best.text = "BEST   %d" % best
+	_over_best.text = "BEST RECORD   %d" % best
 	_new_best_label.visible = new_best
 	_over_title.text = "NEW BEST!" if new_best else "CRASHED!"
 	_over_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if new_best else Color(1.0, 0.42, 0.36))
@@ -225,8 +265,6 @@ func show_bonus(points: int, near_miss: bool) -> void:
 func _refresh_wallet() -> void:
 	if save == null:
 		return
-	if _coins_label != null:
-		_coins_label.text = "COINS  %d" % save.coins
 	if _menu_coins_label != null:
 		_menu_coins_label.text = "COINS  %d" % save.coins
 	if _menu_best_label != null:
@@ -237,8 +275,6 @@ func _refresh_wallet() -> void:
 func _set_wallet(coins: int) -> void:
 	if _garage_wallet != null:
 		_garage_wallet.text = "COINS  %d" % coins
-	if _coins_label != null:
-		_coins_label.text = "COINS  %d" % coins
 
 
 func _notification(what: int) -> void:
@@ -254,6 +290,8 @@ func _release_all() -> void:
 	steer_axis = 0.0
 	gas_held = false
 	brake_held = false
+	handbrake_held = false
+	horn_held = false
 
 
 func _update_steer() -> void:
@@ -294,6 +332,30 @@ func _on_brake_down() -> void:
 
 func _on_brake_up() -> void:
 	brake_held = false
+
+
+func _on_handbrake_down() -> void:
+	handbrake_held = true
+	ui_click.emit()
+
+
+func _on_handbrake_up() -> void:
+	handbrake_held = false
+
+
+func _on_horn_down() -> void:
+	horn_held = true
+	ui_click.emit()
+
+
+func _on_horn_up() -> void:
+	horn_held = false
+
+
+func _on_headlights_toggled(on: bool) -> void:
+	headlights_on = on
+	ui_click.emit()
+	headlights_toggled.emit(on)
 
 
 # --- UI construction helpers -------------------------------------------
@@ -378,6 +440,28 @@ func _anchor_bottom_right(ctrl: Control, right_margin: float, bottom_margin: flo
 	ctrl.offset_bottom = -bottom_margin
 
 
+func _anchor_top_left(ctrl: Control, left: float, top: float, size: Vector2) -> void:
+	ctrl.anchor_left = 0.0
+	ctrl.anchor_right = 0.0
+	ctrl.anchor_top = 0.0
+	ctrl.anchor_bottom = 0.0
+	ctrl.offset_left = left
+	ctrl.offset_right = left + size.x
+	ctrl.offset_top = top
+	ctrl.offset_bottom = top + size.y
+
+
+func _anchor_top_right(ctrl: Control, right_margin: float, top: float, size: Vector2) -> void:
+	ctrl.anchor_left = 1.0
+	ctrl.anchor_right = 1.0
+	ctrl.anchor_top = 0.0
+	ctrl.anchor_bottom = 0.0
+	ctrl.offset_left = -right_margin - size.x
+	ctrl.offset_right = -right_margin
+	ctrl.offset_top = top
+	ctrl.offset_bottom = top + size.y
+
+
 func _make_overlay(dim: float) -> Control:
 	var overlay := Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -404,53 +488,30 @@ func _build_ui() -> void:
 	_speed_lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(_speed_lines)
 
-	# --- Top-left: score, distance and coins ---
-	var score_box := VBoxContainer.new()
-	score_box.anchor_left = 0.0
-	score_box.anchor_right = 0.0
-	score_box.anchor_top = 0.0
-	score_box.anchor_bottom = 0.0
-	score_box.offset_left = 26.0
-	score_box.offset_top = 10.0
-	score_box.offset_right = 460.0
-	score_box.offset_bottom = 160.0
-	score_box.add_theme_constant_override("separation", -2)
-	score_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(score_box)
-	_score_label = _make_label("SCORE  0", 36)
-	score_box.add_child(_score_label)
-	_distance_label = _make_label("0 m", 24, Color(0.88, 0.94, 1.0))
-	score_box.add_child(_distance_label)
-	_coins_label = _make_label("COINS  0", 22, Color(1.0, 0.85, 0.35))
-	score_box.add_child(_coins_label)
-
-	# --- Top-right: best score ---
-	_best_label = _make_label("BEST  0", 24, Color(1.0, 0.86, 0.35))
-	_best_label.anchor_left = 1.0
-	_best_label.anchor_right = 1.0
-	_best_label.anchor_top = 0.0
-	_best_label.anchor_bottom = 0.0
-	_best_label.offset_left = -430.0
-	_best_label.offset_right = -26.0
-	_best_label.offset_top = 16.0
-	_best_label.offset_bottom = 56.0
-	_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_root.add_child(_best_label)
-
-	# --- Pause button ---
-	_pause_button = _make_button("II", Vector2(68.0, 60.0), Color(0.1, 0.14, 0.22, 0.55), Color(1, 1, 1, 0.45), 16, 26)
-	_pause_button.name = "PauseButton"
-	_pause_button.anchor_left = 1.0
-	_pause_button.anchor_right = 1.0
-	_pause_button.anchor_top = 0.0
-	_pause_button.anchor_bottom = 0.0
-	_pause_button.offset_left = -102.0
-	_pause_button.offset_right = -34.0
-	_pause_button.offset_top = 58.0
-	_pause_button.offset_bottom = 118.0
-	_pause_button.visible = false
-	_root.add_child(_pause_button)
-	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
+	# --- Top-right: classic score / record panel ---
+	var panel := ScorePanel.new()
+	panel.name = "ScorePanel"
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 0.0
+	panel.offset_left = -366.0
+	panel.offset_right = -18.0
+	panel.offset_top = 14.0
+	panel.offset_bottom = 98.0
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(panel)
+	_score_label = _make_label("0", 34)
+	_score_label.name = "ScoreLabel"
+	_score_label.position = Vector2(78.0, 12.0)
+	_score_label.size = Vector2(150.0, 42.0)
+	_score_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	panel.add_child(_score_label)
+	_best_label = _make_label("RECORD  0", 16, Color(0.82, 0.78, 0.68))
+	_best_label.name = "BestLabel"
+	_best_label.position = Vector2(78.0, 50.0)
+	_best_label.size = Vector2(252.0, 24.0)
+	panel.add_child(_best_label)
 
 	# --- Bonus popup (overtake / near miss) ---
 	_bonus_label = _make_label("", 34, Color(1.0, 0.86, 0.3))
@@ -473,10 +534,10 @@ func _build_ui() -> void:
 	_speedometer.anchor_right = 0.5
 	_speedometer.anchor_top = 1.0
 	_speedometer.anchor_bottom = 1.0
-	_speedometer.offset_left = -125.0
-	_speedometer.offset_right = 125.0
-	_speedometer.offset_top = -214.0
-	_speedometer.offset_bottom = -18.0
+	_speedometer.offset_left = -160.0
+	_speedometer.offset_right = 160.0
+	_speedometer.offset_top = -226.0
+	_speedometer.offset_bottom = -10.0
 	_root.add_child(_speedometer)
 
 	_build_controls()
@@ -494,29 +555,74 @@ func _build_controls() -> void:
 	_controls_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_controls_root)
 
-	var steer_size := Vector2(136.0, 136.0)
-	var steer_bg := Color(1.0, 1.0, 1.0, 0.13)
-	var steer_border := Color(1.0, 1.0, 1.0, 0.42)
-	var left_button := _make_button("", steer_size, steer_bg, steer_border, 68, 28, STEER_ICON_LEFT)
+	# --- Top-left: pause and camera switch ---
+	var top_size := Vector2(94.0, 78.0)
+	_pause_button = ClassicButton.new(ClassicButton.Icon.PAUSE, "", top_size, true)
+	_pause_button.name = "PauseButton"
+	_anchor_top_left(_pause_button, 18.0, 16.0, top_size)
+	_controls_root.add_child(_pause_button)
+	_pause_button.pressed.connect(func() -> void:
+		ui_click.emit()
+		pause_pressed.emit())
+
+	var camera_button := ClassicButton.new(ClassicButton.Icon.CAMERA, "", top_size, true)
+	camera_button.name = "CameraButton"
+	_anchor_top_left(camera_button, 18.0 + 94.0 + 12.0, 16.0, top_size)
+	_controls_root.add_child(camera_button)
+	camera_button.pressed.connect(func() -> void:
+		ui_click.emit()
+		camera_pressed.emit())
+
+	# --- Right side, top to bottom: headlights, horn, handbrake ---
+	var col_right := 18.0
+	var col_size := Vector2(98.0, 86.0)
+	var col_top := 116.0
+	var col_gap := 10.0
+	var lights := ClassicButton.new(ClassicButton.Icon.LIGHTS, "LIGHTS", col_size)
+	lights.name = "HeadlightsButton"
+	lights.toggle_mode = true
+	lights.button_pressed = true
+	_anchor_top_right(lights, col_right, col_top, col_size)
+	_controls_root.add_child(lights)
+	lights.toggled.connect(_on_headlights_toggled)
+
+	var horn := ClassicButton.new(ClassicButton.Icon.HORN, "HORN", col_size)
+	horn.name = "HornButton"
+	_anchor_top_right(horn, col_right, col_top + (86.0 + col_gap), col_size)
+	_controls_root.add_child(horn)
+	horn.button_down.connect(_on_horn_down)
+	horn.button_up.connect(_on_horn_up)
+
+	var handbrake := ClassicButton.new(ClassicButton.Icon.HANDBRAKE, "HANDBRAKE", col_size, false, true)
+	handbrake.name = "HandbrakeButton"
+	_anchor_top_right(handbrake, col_right, col_top + (86.0 + col_gap) * 2.0, col_size)
+	_controls_root.add_child(handbrake)
+	handbrake.button_down.connect(_on_handbrake_down)
+	handbrake.button_up.connect(_on_handbrake_up)
+
+	# --- Bottom-left: steering arrows (press and hold) ---
+	var arrow_size := Vector2(132.0, 94.0)
+	var left_button := ClassicButton.new(ClassicButton.Icon.ARROW_LEFT, "", arrow_size, true)
 	left_button.name = "SteerLeftButton"
-	_anchor_bottom_left(left_button, 24.0, 24.0, steer_size)
+	_anchor_bottom_left(left_button, 18.0, 20.0, arrow_size)
 	_controls_root.add_child(left_button)
-	var right_button := _make_button("", steer_size, steer_bg, steer_border, 68, 28, STEER_ICON_RIGHT)
+	var right_button := ClassicButton.new(ClassicButton.Icon.ARROW_RIGHT, "", arrow_size, true)
 	right_button.name = "SteerRightButton"
-	_anchor_bottom_left(right_button, 24.0 + 136.0 + 18.0, 24.0, steer_size)
+	_anchor_bottom_left(right_button, 18.0 + 132.0 + 16.0, 20.0, arrow_size)
 	_controls_root.add_child(right_button)
 
-	var brake_size := Vector2(128.0, 118.0)
-	var brake_button := _make_button("BRAKE", brake_size, Color(0.9, 0.24, 0.2, 0.5), Color(1.0, 0.8, 0.75, 0.55), 28, 26)
-	brake_button.name = "BrakeButton"
-	_anchor_bottom_right(brake_button, 24.0 + 156.0 + 18.0, 34.0, brake_size)
-	_controls_root.add_child(brake_button)
-
-	var gas_size := Vector2(156.0, 156.0)
-	var gas_button := _make_button("GAS", gas_size, Color(0.16, 0.72, 0.36, 0.5), Color(0.75, 1.0, 0.8, 0.55), 78, 34)
+	# --- Bottom-right: brake and gas pedals ---
+	var gas_size := Vector2(112.0, 172.0)
+	var gas_button := ClassicButton.new(ClassicButton.Icon.GAS, "GAS", gas_size)
 	gas_button.name = "GasButton"
-	_anchor_bottom_right(gas_button, 24.0, 22.0, gas_size)
+	_anchor_bottom_right(gas_button, 16.0, 14.0, gas_size)
 	_controls_root.add_child(gas_button)
+
+	var brake_size := Vector2(108.0, 136.0)
+	var brake_button := ClassicButton.new(ClassicButton.Icon.BRAKE, "BRAKE", brake_size)
+	brake_button.name = "BrakeButton"
+	_anchor_bottom_right(brake_button, 16.0 + 112.0 + 12.0, 14.0, brake_size)
+	_controls_root.add_child(brake_button)
 
 	left_button.button_down.connect(_on_left_down)
 	left_button.button_up.connect(_on_left_up)
@@ -655,10 +761,7 @@ func _build_game_over() -> void:
 	_over_distance = _make_label("DISTANCE   0 m", 25, Color(0.9, 0.95, 1.0))
 	_over_distance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_over_distance)
-	_over_coins = _make_label("COINS EARNED   +0", 24, Color(0.6, 0.95, 0.7))
-	_over_coins.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_over_coins)
-	_over_best = _make_label("BEST   0", 25, Color(1.0, 0.86, 0.35))
+	_over_best = _make_label("BEST RECORD   0", 25, Color(1.0, 0.86, 0.35))
 	_over_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_over_best)
 	var gap := Control.new()

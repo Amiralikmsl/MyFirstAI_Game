@@ -29,6 +29,8 @@ var steering_sensitivity := 1.0
 var touch_steer := 0.0
 var touch_gas := false
 var touch_brake := false
+var touch_handbrake := false
+var headlights_on := true
 
 # Physical state
 var velocity := Vector2.ZERO      # world velocity (x, z) in m/s
@@ -73,6 +75,8 @@ var _roll := 0.0
 var _heave := 0.0
 var _heave_vel := 0.0
 var _brake_lights_on := false
+var _handbrake := false
+var _headlights: Array[SpotLight3D] = []
 var _smoke: CPUParticles3D
 var _wheel_spin := 0.0
 
@@ -110,6 +114,7 @@ func set_car(id: String, paint_color: Color) -> void:
 	wheelbase = parts["wheelbase"]
 	_brake_lights_on = false
 	# Working headlights for the player car (no shadows, mobile friendly).
+	_headlights.clear()
 	for sx in [-0.52, 0.52]:
 		var light := SpotLight3D.new()
 		light.position = Vector3(sx * half_width * 1.4, 0.68, -half_length + 0.05)
@@ -121,6 +126,22 @@ func set_car(id: String, paint_color: Color) -> void:
 		light.spot_attenuation = 1.2
 		light.shadow_enabled = false
 		_body_root.add_child(light)
+		_headlights.append(light)
+	_apply_headlights()
+
+
+## Turns the working headlights (spot lights) on or off from the HUD switch.
+func set_headlights(on: bool) -> void:
+	if on == headlights_on:
+		return
+	headlights_on = on
+	_apply_headlights()
+
+
+func _apply_headlights() -> void:
+	for light in _headlights:
+		if is_instance_valid(light):
+			light.visible = headlights_on
 
 
 func _build_smoke() -> void:
@@ -182,6 +203,8 @@ func reset(start_speed: float, x: float) -> void:
 	touch_steer = 0.0
 	touch_gas = false
 	touch_brake = false
+	touch_handbrake = false
+	_handbrake = false
 	_pitch = 0.0
 	_roll = 0.0
 	_heave = 0.0
@@ -227,6 +250,7 @@ func _process(delta: float) -> void:
 	var steer_in := 0.0
 	var gas := false
 	var brake := false
+	var handbrake := false
 	if controls_enabled and not crashed:
 		steer_in = touch_steer
 		if Input.is_action_pressed("steer_left"):
@@ -236,6 +260,8 @@ func _process(delta: float) -> void:
 		steer_in = clampf(steer_in, -1.0, 1.0)
 		gas = touch_gas or Input.is_action_pressed("accelerate")
 		brake = touch_brake or Input.is_action_pressed("brake")
+		handbrake = touch_handbrake
+	_handbrake = handbrake
 	_update_inputs(delta, steer_in, gas, brake)
 	if crashed:
 		_simulate_crash(delta)
@@ -294,6 +320,9 @@ func _physics_step(h: float) -> void:
 	if brake_input > 0.01 and u > 0.0:
 		var brake_cap := minf(brake_force, grip * 0.98)
 		accel_long -= brake_cap * brake_input
+	# Handbrake: locks the rear wheels, strong deceleration and a rear slide.
+	if _handbrake and u > 0.05:
+		accel_long -= minf(brake_force * 0.95, grip * 1.15)
 
 	# --- Lateral tire model (bicycle model with slip angles) ---
 	var a_dist := wheelbase * 0.42      # CG to front axle
@@ -315,6 +344,8 @@ func _physics_step(h: float) -> void:
 	var mu := grip / GRAVITY
 	var fmax_f := mu * fz_f
 	var fmax_r := mu * fz_r
+	if _handbrake:
+		fmax_r *= 0.55
 	var peak_alpha := 0.12
 	var fyf := -fmax_f * tanh(alpha_f / peak_alpha) * _grip_fade(alpha_f, 0.55)
 	var fyr := -fmax_r * tanh(alpha_r / peak_alpha) * _grip_fade(alpha_r, 0.42)
@@ -346,6 +377,8 @@ func _physics_step(h: float) -> void:
 	var slip := maxf(slip_f, slip_r)
 	if brake_input > 0.75 and u > 6.0:
 		slip = maxf(slip, clampf(brake_input * 0.45, 0.0, 0.6))
+	if _handbrake and u > 2.0:
+		slip = maxf(slip, clampf(0.32 + u * 0.012, 0.0, 0.62))
 	slip_amount = clampf(slip, 0.0, 1.0)
 
 	# Body-frame accelerations (include centripetal coupling terms).
@@ -489,7 +522,7 @@ func _update_visuals(delta: float) -> void:
 		pivot.rotation.y = steer_visual
 
 	# Brake lights.
-	var lights_on := brake_input > 0.08 or crashed
+	var lights_on := brake_input > 0.08 or crashed or _handbrake
 	_set_brake_lights(lights_on)
 
 	# Tire smoke on hard braking or aggressive sliding.

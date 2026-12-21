@@ -21,6 +21,8 @@ var _music: AudioStreamPlayer
 var _crash_player: AudioStreamPlayer
 var _click_player: AudioStreamPlayer
 var _bonus_player: AudioStreamPlayer
+var _horn_player: AudioStreamPlayer
+var _horn_on := false
 var _crash_stream: AudioStreamWAV
 var _click_stream: AudioStreamWAV
 var _bonus_stream: AudioStreamWAV
@@ -39,6 +41,7 @@ func _ready() -> void:
 	_crash_player = _make_player("Crash")
 	_click_player = _make_player("Click")
 	_bonus_player = _make_player("Bonus")
+	_horn_player = _make_player("Horn")
 
 	_engine.stream = _make_engine_loop()
 	_tire.stream = _make_tire_loop()
@@ -49,6 +52,7 @@ func _ready() -> void:
 	_crash_player.stream = _crash_stream
 	_click_player.stream = _click_stream
 	_bonus_player.stream = _bonus_stream
+	_horn_player.stream = _make_horn_loop()
 
 	_engine.volume_db = -80.0
 	_tire.volume_db = -80.0
@@ -56,16 +60,18 @@ func _ready() -> void:
 	_crash_player.volume_db = linear_to_db(maxf(sfx_volume, 0.0001)) - 2.0
 	_click_player.volume_db = linear_to_db(maxf(sfx_volume, 0.0001)) - 8.0
 	_bonus_player.volume_db = linear_to_db(maxf(sfx_volume, 0.0001)) - 5.0
+	_horn_player.volume_db = -80.0
 	if not _silent_driver:
 		_engine.play()
 		_tire.play()
 		_music.play()
+		_horn_player.play()
 
 
 func _exit_tree() -> void:
 	# Stop every stream and free the players before the tree shuts down so no
 	# playback objects stay alive at exit.
-	for p in [_engine, _tire, _music, _crash_player, _click_player, _bonus_player]:
+	for p in [_engine, _tire, _music, _crash_player, _click_player, _bonus_player, _horn_player]:
 		if p != null and is_instance_valid(p):
 			p.stop()
 			p.stream = null
@@ -75,6 +81,7 @@ func _exit_tree() -> void:
 	_crash_player = null
 	_click_player = null
 	_bonus_player = null
+	_horn_player = null
 	_crash_stream = null
 	_click_stream = null
 	_bonus_stream = null
@@ -138,6 +145,22 @@ func play_bonus() -> void:
 	if _silent_driver:
 		return
 	_bonus_player.play()
+
+
+## Turns the horn loop on or off while the HUD horn switch is held.
+func update_horn(active: bool) -> void:
+	if active == _horn_on:
+		return
+	_horn_on = active
+	if _silent_driver:
+		return
+	if active:
+		_horn_player.volume_db = linear_to_db(maxf(0.55 * sfx_volume, 0.0001)) - 4.0
+		_horn_player.pitch_scale = 1.0
+		if not _horn_player.playing:
+			_horn_player.play()
+	else:
+		_horn_player.volume_db = -80.0
 
 
 # --- Stream synthesis ----------------------------------------------------
@@ -221,6 +244,22 @@ func _make_bonus() -> AudioStreamWAV:
 		var env := exp(-fmod(t, 0.09) * 26.0) if t < 0.2 else 0.0
 		s[i] = sin(TAU * freq * t) * env * 0.6
 	return _wav(s, rate, false)
+
+
+func _make_horn_loop() -> AudioStreamWAV:
+	# Two-tone classic car horn loop: 0.4 s, 400 Hz + 500 Hz with soft edges.
+	var rate := 16000
+	var n := int(rate * 0.4)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / float(rate)
+		var a := sin(TAU * 400.0 * t) + 0.65 * sin(TAU * 1200.0 * t) + 0.25 * sin(TAU * 2000.0 * t)
+		var b := sin(TAU * 500.0 * t) + 0.6 * sin(TAU * 1500.0 * t) + 0.2 * sin(TAU * 2500.0 * t)
+		var v := tanh((a + b * 0.85) * 1.3) * 0.42
+		var fade := minf(1.0, minf(t / 0.012, (0.4 - t) / 0.012))
+		s[i] = v * clampf(fade, 0.0, 1.0)
+	return _wav(s, rate, true)
 
 
 func _make_crash() -> AudioStreamWAV:

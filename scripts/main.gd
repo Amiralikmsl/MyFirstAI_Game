@@ -26,6 +26,7 @@ var run_coins := 0
 
 var _crash_timer := 0.0
 var _run_is_new_best := false
+var _best_dirty := false
 var _player_stats: Dictionary = {}
 var _displayed_car := ""
 var _displayed_color := Color(-1, -1, -1)
@@ -43,6 +44,8 @@ func _ready() -> void:
 	hud.garage_pressed.connect(_open_garage)
 	hud.settings_pressed.connect(_open_settings)
 	hud.pause_pressed.connect(_pause_game)
+	hud.camera_pressed.connect(_on_camera_pressed)
+	hud.headlights_toggled.connect(_on_headlights_toggled)
 	hud.resume_pressed.connect(_resume_game)
 	hud.restart_pressed.connect(_start_run)
 	hud.garage_changed.connect(_on_garage_changed)
@@ -135,12 +138,27 @@ func _on_garage_changed(_car_id: String, _color: Color) -> void:
 	# Save data was already updated by the HUD; refresh the world car.
 	_apply_selected_car()
 	_apply_settings()
-	hud.set_runtime(score, distance, player.speed, save.best_score, save.coins, player.rpm_ratio(), player.gear)
+	hud.set_runtime(score, distance, player.speed, save.best_score, -1, player.rpm_ratio(), player.gear)
 
 
 # --- State transitions ---------------------------------------------------
 
+func _persist_best() -> void:
+	if _best_dirty and save != null:
+		_best_dirty = false
+		save.save_data()
+
+
+func _on_camera_pressed() -> void:
+	chase_camera.next_view()
+
+
+func _on_headlights_toggled(on: bool) -> void:
+	player.set_headlights(on)
+
+
 func _enter_menu() -> void:
+	_persist_best()
 	state = State.MENU
 	score = 0.0
 	distance = 0.0
@@ -194,6 +212,7 @@ func _start_run() -> void:
 func _pause_game() -> void:
 	if state != State.PLAYING:
 		return
+	_persist_best()
 	state = State.PAUSED
 	player.set_process(false)
 	hud.show_pause(true)
@@ -248,6 +267,8 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		if state == State.PLAYING:
 			_pause_game()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		_persist_best()
 
 
 # --- Frame update ---------------------------------------------------------
@@ -257,6 +278,8 @@ func _process(delta: float) -> void:
 	player.touch_steer = hud.steer_axis
 	player.touch_gas = hud.gas_held
 	player.touch_brake = hud.brake_held
+	player.touch_handbrake = hud.handbrake_held
+	audio_mgr.update_horn(hud.horn_held and state == State.PLAYING)
 	road_manager.update_player(player.position.z)
 	backdrop.follow(player.position.z)
 	match state:
@@ -266,6 +289,13 @@ func _process(delta: float) -> void:
 			var forward_speed := maxf(player.speed, 0.0)
 			distance += forward_speed * delta
 			score += forward_speed * delta * (1.0 + 0.35 * difficulty)
+			# Live best score: shown as RECORD during the run and saved permanently
+			# on crash, pause, menu, focus loss or app close.
+			if int(score) > best_score:
+				best_score = int(score)
+				save.best_score = best_score
+				_run_is_new_best = true
+				_best_dirty = true
 			traffic_manager.update(delta, player, road_manager.get_front_z(), difficulty, true)
 			audio_mgr.update_engine(player.rpm, player.throttle, true)
 			audio_mgr.update_tire(player.slip_amount, true)
@@ -282,7 +312,7 @@ func _process(delta: float) -> void:
 			traffic_manager.update(delta, player, road_manager.get_front_z(), 0.0, false)
 			audio_mgr.update_engine(900.0, 0.0, false)
 			audio_mgr.update_tire(0.0, false)
-	hud.set_runtime(score, distance, player.speed, save.best_score, save.coins, player.rpm_ratio(), player.gear)
+	hud.set_runtime(score, distance, player.speed, save.best_score, -1, player.rpm_ratio(), player.gear)
 
 
 # --- Gameplay events ------------------------------------------------------
@@ -305,6 +335,8 @@ func _on_player_crashed(_car: TrafficCar, info: Dictionary) -> void:
 	if int(score) > save.best_score:
 		save.best_score = int(score)
 		_run_is_new_best = true
+	if _best_dirty:
+		_best_dirty = false
 		save.save_data()
 	best_score = save.best_score
 
