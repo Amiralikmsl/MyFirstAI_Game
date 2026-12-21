@@ -39,24 +39,63 @@ static func body_material(color: Color) -> StandardMaterial3D:
 	if not _mats.has(key):
 		var m := StandardMaterial3D.new()
 		m.albedo_color = color
-		m.metallic = 0.55
-		m.roughness = 0.24
+		m.metallic = 0.5
+		m.roughness = 0.22
 		m.clearcoat_enabled = true
-		m.clearcoat = 0.55
-		m.clearcoat_roughness = 0.12
+		m.clearcoat = 0.7
+		m.clearcoat_roughness = 0.1
 		m.cull_mode = BaseMaterial3D.CULL_BACK
 		_mats[key] = m
 	return _mats[key]
 
 
+# --- Soft contact shadow under every car ----------------------------------
+
+static func _shadow_texture() -> ImageTexture:
+	if not _mats.has("shadow_tex"):
+		var size := 48
+		var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+		for y in size:
+			for x in size:
+				var dx := (float(x) + 0.5) / float(size) * 2.0 - 1.0
+				var dy := (float(y) + 0.5) / float(size) * 2.0 - 1.0
+				var d := clampf(sqrt(dx * dx + dy * dy), 0.0, 1.0)
+				var a := pow(1.0 - d, 1.6)
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+		img.generate_mipmaps()
+		_mats["shadow_tex"] = ImageTexture.create_from_image(img)
+	return _mats["shadow_tex"]
+
+
+static func _shadow_material() -> StandardMaterial3D:
+	if not _mats.has("shadow_mat"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.0, 0.0, 0.0, 0.52)
+		m.albedo_texture = _shadow_texture()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.no_depth_test = false
+		_mats["shadow_mat"] = m
+	return _mats["shadow_mat"]
+
+
+static func _shadow_mesh() -> PlaneMesh:
+	if not _meshes.has("contact_shadow"):
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(1.0, 1.0)
+		_meshes["contact_shadow"] = pm
+	return _meshes["contact_shadow"]
+
+
 static func _glass_material() -> StandardMaterial3D:
 	if not _mats.has("glass"):
 		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.07, 0.11, 0.17)
-		m.metallic = 0.65
-		m.roughness = 0.07
+		m.albedo_color = Color(0.05, 0.09, 0.14)
+		m.metallic = 0.72
+		m.roughness = 0.05
 		m.clearcoat_enabled = true
-		m.clearcoat = 0.8
+		m.clearcoat = 0.9
 		_mats["glass"] = m
 	return _mats["glass"]
 
@@ -379,6 +418,15 @@ static func build_car(root: Node3D, kind: String, color: Color, _is_player: bool
 		(mesh as MeshInstance3D).material_override = body_mat
 	# Taillights start at normal brightness.
 	set_brake_lights(result["brake_lights"], false)
+	# Soft contact shadow on the asphalt (cheap, works on every device).
+	var shadow := MeshInstance3D.new()
+	shadow.name = "ContactShadow"
+	shadow.mesh = _shadow_mesh()
+	shadow.material_override = _shadow_material()
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shadow.position = Vector3(0.0, 0.03, 0.0)
+	shadow.scale = Vector3(float(result["half_width"]) * 2.7, 1.0, float(result["half_length"]) * 2.25)
+	root.add_child(shadow)
 	return result
 
 
@@ -483,6 +531,14 @@ static func _build_passenger_car(root: Node3D, body: Node3D, kind: String, spec:
 		# Door mirrors (body colour).
 		paint.append(_add_box(body, Vector3(0.15, 0.085, 0.11),
 			Vector3(sx * (W * 0.5 + 0.055), belt_y + 0.045, hz - 0.06), null, false))
+		# Chrome window trim along the beltline.
+		_add_box(body, Vector3(0.03, 0.028, cabin_len * 0.92),
+			Vector3(sx * (gw_base + 0.042), belt_y + 0.012, (hz + cabin_rear_z) * 0.5),
+			_chrome_material(), false)
+		# Body-colour door handles.
+		for hz_pos in [c1, c2]:
+			_add_box(body, Vector3(0.035, 0.038, 0.17),
+				Vector3(sx * (W * 0.5 + 0.012), belt_y - 0.07, hz_pos), _chrome_material(), false)
 
 	# --- Bumpers, trim, grille, plate ---
 	_add_box(body, Vector3(W * 0.86, 0.11, 0.07), Vector3(0, ride + 0.14, rear_z - 0.015), _trim_material(), false)

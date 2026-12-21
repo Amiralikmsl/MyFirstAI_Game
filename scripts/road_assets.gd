@@ -82,6 +82,19 @@ static func post_material() -> StandardMaterial3D:
 	return m
 
 
+static func reflector_material() -> StandardMaterial3D:
+	if _cache.has("reflector_mat"):
+		return _cache["reflector_mat"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.62, 0.12)
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.55, 0.1)
+	m.emission_energy_multiplier = 1.6
+	m.roughness = 0.25
+	_cache["reflector_mat"] = m
+	return m
+
+
 static func canopy_material() -> StandardMaterial3D:
 	if _cache.has("canopy_mat"):
 		return _cache["canopy_mat"]
@@ -213,6 +226,13 @@ static func post_mesh() -> Mesh:
 	return _mesh("post_mesh", func() -> BoxMesh:
 		var m := BoxMesh.new()
 		m.size = Vector3(0.11, 0.92, 0.11)
+		return m)
+
+
+static func reflector_mesh() -> Mesh:
+	return _mesh("reflector_mesh", func() -> BoxMesh:
+		var m := BoxMesh.new()
+		m.size = Vector3(0.06, 0.14, 0.045)
 		return m)
 
 
@@ -369,16 +389,19 @@ static func _asphalt_texture() -> ImageTexture:
 	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
 	for y in size:
 		for x in size:
-			var base := 0.80 + 0.10 * noise.get_noise_2d(float(x) * 1.3, float(y) * 0.5)
-			# Two darker wheel-wear bands across the tile width.
-			var band := 0.94 + 0.06 * cos(float(x) / float(size) * TAU * 4.0)
-			var v := base * band
+			var base := 0.78 + 0.14 * noise.get_noise_2d(float(x) * 1.3, float(y) * 0.5)
+			# Darker wheel-wear tracks and lighter polished lane centres.
+			var band := 0.90 + 0.10 * cos(float(x) / float(size) * TAU * 2.0)
+			var streak := 0.04 * sin(float(y) * 0.9 + float(x) * 0.2)
+			var v := base * band + streak
+			# Fine aggregate grain, brighter stones and dark pores.
 			var r := rng.randf()
-			if r < 0.035:
-				v += 0.16
-			elif r < 0.07:
-				v -= 0.12
-			v = clampf(v, 0.45, 1.0)
+			if r < 0.05:
+				v += 0.18
+			elif r < 0.11:
+				v -= 0.14
+			v += rng.randf_range(-0.035, 0.035)
+			v = clampf(v, 0.38, 1.0)
 			img.set_pixel(x, y, Color(v, v, v))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)

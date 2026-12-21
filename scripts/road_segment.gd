@@ -78,12 +78,20 @@ func _add_posts(side: float) -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = RoadAssets.post_mesh()
 	mm.instance_count = POST_COUNT
+	var refs := MultiMesh.new()
+	refs.transform_format = MultiMesh.TRANSFORM_3D
+	refs.mesh = RoadAssets.reflector_mesh()
+	refs.instance_count = POST_COUNT
 	var spacing := GameConfig.SEGMENT_LENGTH / float(POST_COUNT)
 	for i in POST_COUNT:
 		var z := -GameConfig.SEGMENT_LENGTH * 0.5 + spacing * (float(i) + 0.5)
 		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(side * RAIL_X, 0.42, z)))
+		# Amber reflector on top of every rail post faces the traffic.
+		refs.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(side * (RAIL_X - 0.07), 0.82, z)))
 	var mmi := _make_mmi("RailPosts", mm, RoadAssets.post_material(), true)
 	add_child(mmi)
+	var ref_mmi := _make_mmi("RailReflectors", refs, RoadAssets.reflector_material(), false)
+	add_child(ref_mmi)
 
 
 # --- Decoration pools ---------------------------------------------------

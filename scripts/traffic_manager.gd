@@ -156,46 +156,109 @@ func _update_ai(car: TrafficCar, delta: float, difficulty: float, player_pos: Ve
 	var target_speed := car.desired_speed
 	var want_brake := false
 	if gap < 1e8:
-		var safe_gap := 6.0 + car.speed * 1.05
+		var safe_gap := 6.0 + car.speed * 1.15
 		if gap < safe_gap:
 			target_speed = minf(target_speed, maxf(0.0, leader_speed - 1.0) * clampf(gap / maxf(safe_gap, 1.0), 0.15, 0.95))
-			want_brake = gap < safe_gap * 0.92
-		elif gap < safe_gap + 10.0:
-			target_speed = minf(target_speed, leader_speed + (gap - safe_gap) * 0.7)
-	# Slight speed adaptation with difficulty so traffic feels alive.
-	if difficulty > 0.0:
-		target_speed = minf(car.desired_speed, target_speed)
+			want_brake = gap < safe_gap * 0.94
+		elif gap < safe_gap + 12.0:
+			target_speed = minf(target_speed, leader_speed + (gap - safe_gap) * 0.75)
+
+	# --- React to the player: keep distance and leave room when overtaken ---
+	var player_gap := 1e9
+	if absf(player_pos.x - car.target_x) < 2.65:
+		var pg := (car.position.z - player_pos.y) - (car.half_length + 2.0)
+		if pg > -1.5:
+			player_gap = pg
+	if player_gap < 1e8:
+		var p_safe := 8.0 + car.speed * 1.3
+		if player_gap < p_safe:
+			target_speed = minf(target_speed, maxf(0.0, car.speed - 2.5) * clampf(player_gap / maxf(p_safe, 1.0), 0.1, 0.9))
+			want_brake = want_brake or player_gap < p_safe * 0.8
+	# The player is right beside us: ease sideways inside the lane to leave room.
+	var side_offset := 0.0
+	if absf(car.position.z - player_pos.y) < 9.0 and absf(player_pos.x - car.position.x) < 2.4:
+		side_offset = signf(car.position.x - player_pos.x) * 0.55
+		if side_offset == 0.0:
+			side_offset = 0.55
 	car.target_speed = maxf(0.0, target_speed)
 	car.brake_request = want_brake
 
-	# --- Lane changes ---
+	# --- Lane keeping: return to the lane centre (with the small avoid offset) ---
 	car.lane_change_cooldown -= delta
+	var base_x := GameConfig.lane_x(car.lane)
+	var lim := GameConfig.ROAD_HALF_WIDTH - car.half_width - 0.3
+	if absf(car.position.x - base_x) < 0.3:
+		car.target_x = clampf(base_x + side_offset, -lim, lim)
+
+	# --- Lane changes: overtake a slower car ahead, or change lane now and then ---
 	if car.lane_change_cooldown > 0.0:
 		return
-	car.lane_change_cooldown = randf_range(3.0, 8.5)
-	if randf() > 0.35 + 0.12 * difficulty:
+	if absf(car.position.x - base_x) > 0.8:
 		return
-	if absf(car.position.x - car.target_x) > 0.6:
+	var blocked := gap < 1e8 and gap < 14.0 + car.speed * 0.9 and leader_speed < car.desired_speed - 1.0
+	var choice := -1
+	if blocked:
+		choice = _pick_overtake_lane(car, player_pos, true)
+	elif randf() < 0.32 + 0.12 * difficulty:
+		choice = _pick_overtake_lane(car, player_pos, false)
+	if choice < 0:
+		# Short retry when blocked so a car never stays stuck behind a slow leader.
+		car.lane_change_cooldown = 0.7 if blocked else randf_range(2.0, 6.0)
 		return
-	var dir := -1 if randf() < 0.5 else 1
-	var new_lane := car.lane + dir
-	if new_lane < 0 or new_lane >= GameConfig.LANE_COUNT:
-		return
-	var new_x := GameConfig.lane_x(new_lane)
-	var required_gap := GameConfig.TRAFFIC_LANE_CHANGE_GAP + car.speed * 0.35
+	car.lane = choice
+	car.target_lane = choice
+	car.target_x = GameConfig.lane_x(choice)
+	car.lane_change_cooldown = randf_range(3.5, 8.0)
+	_lane_change_count += 1
+
+
+## Picks the best adjacent lane for a lane change, or -1 if both are blocked.
+func _pick_overtake_lane(car: TrafficCar, player_pos: Vector2, overtake: bool) -> int:
+	var best_lane := -1
+	var best_score := -1e9
+	for dir in [-1, 1]:
+		var new_lane: int = car.lane + dir
+		if new_lane < 0 or new_lane >= GameConfig.LANE_COUNT:
+			continue
+		var new_x := GameConfig.lane_x(new_lane)
+		if not _lane_clear_for(new_x, new_lane, car, GameConfig.TRAFFIC_LANE_CHANGE_GAP + car.speed * 0.45, player_pos):
+			continue
+		var clear_ahead := 1e9
+		var lead_speed := 0.0
+		for other in _pool:
+			if other == car or not other.active:
+				continue
+			if absf(other.position.x - new_x) < 2.7 or other.lane == new_lane or other.target_lane == new_lane:
+				var g := (car.position.z - other.position.z) - (car.half_length + other.half_length)
+				if g > -1.5 and g < clear_ahead:
+					clear_ahead = g
+					lead_speed = other.speed
+		if absf(player_pos.x - new_x) < 2.8:
+			var pg := (car.position.z - player_pos.y) - (car.half_length + 2.0)
+			if pg > -1.5 and pg < clear_ahead:
+				clear_ahead = pg
+				lead_speed = 20.0
+		var score := minf(clear_ahead, 60.0) + lead_speed * 0.5
+		if overtake and lead_speed >= car.desired_speed:
+			score -= 14.0
+		if score > best_score:
+			best_score = score
+			best_lane = new_lane
+	return best_lane
+
+
+## True when no traffic car and not the player is close to the given lane spot.
+func _lane_clear_for(new_x: float, new_lane: int, car: TrafficCar, required_gap: float, player_pos: Vector2) -> bool:
 	for other in _pool:
 		if other == car or not other.active:
 			continue
 		if absf(other.position.x - new_x) < 2.7 or other.lane == new_lane or other.target_lane == new_lane:
 			if absf(other.position.z - car.position.z) < required_gap:
-				return
+				return false
 	# Never cut into the player.
-	if absf(player_pos.x - new_x) < 3.0 and absf(player_pos.y - car.position.z) < 26.0:
-		return
-	car.lane = new_lane
-	car.target_lane = new_lane
-	car.target_x = new_x
-	_lane_change_count += 1
+	if absf(player_pos.x - new_x) < 3.0 and absf(player_pos.y - car.position.z) < 30.0:
+		return false
+	return true
 
 
 # --- Collisions -----------------------------------------------------------

@@ -72,11 +72,11 @@ func _setup_lighting() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.2, 0.47, 0.88)
-	sky_mat.sky_horizon_color = Color(0.74, 0.87, 0.98)
-	sky_mat.sky_curve = 0.12
-	sky_mat.ground_bottom_color = Color(0.34, 0.43, 0.36)
-	sky_mat.ground_horizon_color = Color(0.74, 0.87, 0.98)
+	sky_mat.sky_top_color = Color(0.16, 0.42, 0.86)
+	sky_mat.sky_horizon_color = Color(0.78, 0.89, 0.99)
+	sky_mat.sky_curve = 0.11
+	sky_mat.ground_bottom_color = Color(0.32, 0.41, 0.34)
+	sky_mat.ground_horizon_color = Color(0.78, 0.89, 0.99)
 	sky_mat.ground_curve = 0.08
 	sky_mat.sun_angle_max = 26.0
 	sky_mat.sun_curve = 0.1
@@ -84,11 +84,16 @@ func _setup_lighting() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 1.0
-	env.ambient_light_energy = 1.1
+	env.ambient_light_energy = 1.08
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.12
+	env.tonemap_exposure = 1.06
 	env.tonemap_white = 6.0
+	# Slight colour grade: a touch more contrast and saturation.
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.02
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.12
 	env.glow_enabled = true
 	env.glow_intensity = 0.22
 	env.glow_bloom = 0.04
@@ -102,16 +107,18 @@ func _setup_lighting() -> void:
 	we.environment = env
 	var sun := get_node_or_null("Sun") as DirectionalLight3D
 	if sun != null:
-		sun.light_color = Color(1.0, 0.97, 0.9)
-		sun.light_energy = 1.5
-		sun.rotation_degrees = Vector3(-52.0, -32.0, 0.0)
+		sun.light_color = Color(1.0, 0.96, 0.88)
+		sun.light_energy = 1.7
+		sun.rotation_degrees = Vector3(-50.0, -34.0, 0.0)
 		sun.shadow_enabled = true
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 95.0
-		sun.directional_shadow_split_1 = 0.28
+		sun.directional_shadow_max_distance = 110.0
+		sun.directional_shadow_split_1 = 0.3
 		sun.directional_shadow_blend_splits = true
+		sun.directional_shadow_fade_start = 0.85
 		sun.shadow_bias = 0.05
 		sun.shadow_normal_bias = 1.6
+		sun.shadow_blur = 1.3
 
 
 # --- Car / settings application ------------------------------------------

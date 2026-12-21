@@ -15,6 +15,8 @@ var compact := false        # icon only (top buttons)
 var danger_face := false    # red face (handbrake)
 var corner_radius := 16
 var _held := false
+## 0 = released, 1 = fully pressed. Eased every frame for a smooth press.
+var _press := 0.0
 
 static var _bold: Font = null
 
@@ -31,11 +33,28 @@ func _init(p_icon: Icon = Icon.NONE, p_caption := "", p_size := Vector2(92.0, 86
 
 
 func _ready() -> void:
+	pivot_offset = size * 0.5
+	resized.connect(func() -> void: pivot_offset = size * 0.5)
 	button_down.connect(_on_down)
 	button_up.connect(_on_up)
 	toggled.connect(_on_toggled)
 	button_up.connect(queue_redraw)
 	button_down.connect(queue_redraw)
+
+
+## Smooth pressed / released animation: the button sinks slightly and shrinks
+## a little, then springs back when the finger or mouse is released.
+func _process(delta: float) -> void:
+	var target := 1.0 if (_held and not disabled) else 0.0
+	if absf(_press - target) < 0.002:
+		if _press != target:
+			_press = target
+			scale = Vector2.ONE * (1.0 - 0.035 * _press)
+			queue_redraw()
+		return
+	_press = lerpf(_press, target, 1.0 - exp(-22.0 * delta))
+	scale = Vector2.ONE * (1.0 - 0.035 * _press)
+	queue_redraw()
 
 
 func _on_down() -> void:
@@ -86,7 +105,6 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	var rad := corner_radius
-	var down := _held and not disabled
 	var on := toggle_mode and button_pressed
 	if disabled:
 		modulate = Color(1, 1, 1, 0.45)
@@ -99,21 +117,37 @@ func _draw() -> void:
 	draw_style_box(make_box(Color(0.10, 0.11, 0.12), rad, Color(0.03, 0.03, 0.04), 1), Rect2(0.0, 0.0, w, h))
 	# Polished chrome ring.
 	draw_style_box(make_box(Color(0.74, 0.77, 0.80), rad - 2, Color(0.96, 0.97, 0.98), 1), Rect2(2.0, 2.0, w - 4.0, h - 4.0))
+	# Brushed chrome texture: fine horizontal polish lines on the bezel.
+	for i in 5:
+		var ly := 4.0 + float(i) * ((h - 8.0) / 4.0)
+		var alpha := 0.10 + 0.06 * float(i % 2)
+		draw_line(Vector2(rad * 0.8, ly), Vector2(w - rad * 0.8, ly), Color(1, 1, 1, alpha), 1.0, true)
 	# Inner groove.
 	draw_style_box(make_box(Color(0.02, 0.02, 0.03), rad - 4, Color(0.30, 0.32, 0.34), 1), Rect2(5.0, 5.0, w - 10.0, h - 10.0))
 
+	# The face and icon sink a little when the button is pressed.
+	draw_set_transform(Vector2(0.0, 2.0 * _press), 0.0, Vector2.ONE)
 	# Face: matte charcoal or deep red for the handbrake / active switch.
 	var face_col := Color(0.085, 0.09, 0.10)
 	if danger_face or on:
 		face_col = Color(0.30, 0.055, 0.065)
-	if down:
-		face_col = face_col.darkened(0.35)
+	if _press > 0.0:
+		face_col = face_col.darkened(0.28 * _press)
 	draw_style_box(make_box(face_col, rad - 6, Color(1, 1, 1, 0.07), 1), Rect2(8.0, 8.0, w - 16.0, h - 16.0))
 	# Top light reflection and red accent hairline.
 	draw_line(Vector2(14.0, 10.5), Vector2(w - 14.0, 10.5), Color(1, 1, 1, 0.10), 1.0, true)
 	draw_line(Vector2(16.0, h - 11.0), Vector2(w - 16.0, h - 11.0), Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.85 if (danger_face or on) else 0.55), 1.6, true)
+	# Four small chrome rivets give the face a mechanical, classic look.
+	for rx in [13.0, w - 13.0]:
+		for ry in [13.0, h - 13.0]:
+			draw_circle(Vector2(rx, ry + 1.0), 2.2, Color(0.0, 0.0, 0.0, 0.55))
+			draw_circle(Vector2(rx, ry), 2.0, Color(0.62, 0.65, 0.69))
+			draw_circle(Vector2(rx - 0.6, ry - 0.6), 0.8, Color(0.95, 0.96, 0.98))
+	# Active switch: thin red glow ring around the face.
+	if on and not danger_face:
+		draw_style_box(make_box(Color(0, 0, 0, 0), rad - 6, Color(0.86, 0.18, 0.16, 0.75), 2), Rect2(8.5, 8.5, w - 17.0, h - 17.0))
 
-	var ink := COL_WHITE if not down else Color(0.82, 0.80, 0.76)
+	var ink := COL_WHITE.lerp(Color(0.80, 0.78, 0.74), _press)
 	var face_rect := Rect2(8.0, 8.0, w - 16.0, h - 16.0)
 	var icon_rect := face_rect
 	if not compact and not caption.is_empty():
@@ -124,6 +158,7 @@ func _draw() -> void:
 		var font := bold_font()
 		var fs := clampi(int(w * 0.125), 10, 17)
 		draw_string(font, Vector2(6.0, h - 13.0), caption, HORIZONTAL_ALIGNMENT_CENTER, w - 12.0, fs, ink)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_icon(rect: Rect2, ink: Color) -> void:
