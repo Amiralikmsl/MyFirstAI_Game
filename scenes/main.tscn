@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/road_manager.gd" id="2_road"]
@@ -8,13 +8,16 @@
 [ext_resource type="PackedScene" path="res://scenes/player_car.tscn" id="6_player"]
 [ext_resource type="Script" path="res://scripts/chase_camera.gd" id="7_camera"]
 [ext_resource type="PackedScene" path="res://scenes/hud.tscn" id="8_hud"]
+[ext_resource type="Script" path="res://scripts/backdrop.gd" id="9_backdrop"]
+[ext_resource type="Script" path="res://scripts/effects.gd" id="10_effects"]
+[ext_resource type="Script" path="res://scripts/audio_manager.gd" id="11_audio"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial_1"]
-sky_top_color = Color(0.17, 0.4, 0.82, 1)
-sky_horizon_color = Color(0.68, 0.8, 0.93, 1)
-ground_bottom_color = Color(0.24, 0.3, 0.3, 1)
-ground_horizon_color = Color(0.68, 0.8, 0.93, 1)
-sun_angle_max = 30.0
+sky_top_color = Color(0.2, 0.47, 0.88, 1)
+sky_horizon_color = Color(0.74, 0.87, 0.98, 1)
+ground_bottom_color = Color(0.34, 0.43, 0.36, 1)
+ground_horizon_color = Color(0.74, 0.87, 0.98, 1)
+sun_angle_max = 26.0
 
 [sub_resource type="Sky" id="Sky_1"]
 sky_material = SubResource("SkyMaterial_1")
@@ -23,15 +26,12 @@ sky_material = SubResource("SkyMaterial_1")
 background_mode = 2
 sky = SubResource("Sky_1")
 ambient_light_source = 3
-ambient_light_color = Color(0.75, 0.82, 0.92, 1)
-ambient_light_sky_contribution = 1.0
-ambient_light_energy = 1.0
-tonemap_mode = 2
+ambient_light_energy = 1.1
+tonemap_mode = 3
+tonemap_exposure = 1.12
 fog_enabled = true
-fog_light_color = Color(0.68, 0.8, 0.93, 1)
-fog_light_energy = 1.0
-fog_density = 0.0075
-fog_sky_affect = 0.2
+fog_light_color = Color(0.76, 0.86, 0.97, 1)
+fog_density = 0.0042
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -41,11 +41,14 @@ environment = SubResource("Environment_1")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.454519, 0.211309, 0, 0.422618, 0.906308, -0.5, -0.784886, 0.366, 0, 30, 0)
-light_color = Color(1, 0.96, 0.88, 1)
-light_energy = 1.15
+light_color = Color(1, 0.97, 0.9, 1)
+light_energy = 1.5
 shadow_enabled = true
-directional_shadow_mode = 1
+directional_shadow_mode = 2
 directional_shadow_max_distance = 95.0
+
+[node name="Backdrop" type="Node3D" parent="."]
+script = ExtResource("9_backdrop")
 
 [node name="RoadManager" type="Node3D" parent="."]
 script = ExtResource("2_road")
@@ -64,6 +67,12 @@ target_path = NodePath("../PlayerCar")
 current = true
 fov = 64.0
 near = 0.2
-far = 420.0
+far = 520.0
+
+[node name="Effects" type="Node3D" parent="."]
+script = ExtResource("10_effects")
+
+[node name="AudioManager" type="Node" parent="."]
+script = ExtResource("11_audio")
 
 [node name="HUD" parent="." instance=ExtResource("8_hud")]

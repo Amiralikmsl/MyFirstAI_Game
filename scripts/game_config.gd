@@ -31,6 +31,14 @@ const PLAYER_HALF_LENGTH := 2.0
 const PLAYER_MAX_YAW := 0.2
 const PLAYER_MAX_ROLL := 0.05
 
+# --- Collision layers ---------------------------------------------------
+## Bit values used by the physics shapes of the vehicles.
+const LAYER_PLAYER := 1
+const LAYER_TRAFFIC := 2
+const LAYER_WORLD := 4
+const MASK_PLAYER := LAYER_TRAFFIC | LAYER_WORLD
+const MASK_TRAFFIC := LAYER_PLAYER | LAYER_TRAFFIC | LAYER_WORLD
+
 # --- Traffic ------------------------------------------------------------
 const TRAFFIC_POOL_SIZE := 16
 const TRAFFIC_MIN_COUNT := 7
@@ -43,13 +51,15 @@ const TRAFFIC_DESPAWN_BEHIND := 26.0
 const TRAFFIC_LANE_CHANGE_GAP := 22.0
 const TRAFFIC_MIN_SPEED := 9.0
 const TRAFFIC_MAX_SPEED := 26.0
-const TRAFFIC_SPEED_AT_MAX_DIFFICULTY := 33.0
+const TRAFFIC_SPEED_AT_MAX_DIFFICULTY := 34.0
+const TRAFFIC_MIN_PLAYER_SPAWN_DISTANCE := 45.0
 
 # --- Score and difficulty ------------------------------------------------
 const DIFFICULTY_DISTANCE := 4500.0
 const SCORE_OVERTAKE := 25
 const SCORE_NEAR_MISS := 100
 const NEAR_MISS_GAP := 1.7
+const COINS_PER_SCORE := 0.125
 const SAVE_PATH := "user://traffic_racer.cfg"
 
 ## World X position of a lane centre (lane 0 is the left-most lane).
